@@ -183,6 +183,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         get: {
           operationId: "getBaseSignalsGet",
           summary: "Live Base DeFi signals for ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.signalsUsd), currency: "USD" },
+          },
           parameters: [
             { name: "tokens", in: "query", required: false, schema: { type: "string", default: "ETH,ONDO,KAITO,DEGEN,AERO,VIRTUAL" } },
             { name: "address", in: "query", required: false, schema: { type: "string" } },
@@ -192,6 +196,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         post: {
           operationId: "postBaseSignals",
           summary: "Live Base DeFi signals via POST ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.signalsUsd), currency: "USD" },
+          },
           requestBody: {
             required: false,
             content: {
@@ -213,6 +221,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         get: {
           operationId: "getBaseWhaleFlow",
           summary: "Base Mainnet USDC whale transfer tracker via eth_getLogs ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.whaleFlowUsd), currency: "USD" },
+          },
           parameters: [
             { name: "minUsd", in: "query", required: false, schema: { type: "number", default: 50000 } },
             { name: "lookbackBlocks", in: "query", required: false, schema: { type: "number", default: 200 } },
@@ -222,6 +234,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         post: {
           operationId: "postBaseWhaleFlow",
           summary: "Base Mainnet USDC whale transfer tracker via POST ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.whaleFlowUsd), currency: "USD" },
+          },
           requestBody: {
             required: false,
             content: {
@@ -243,6 +259,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         get: {
           operationId: "auditBaseReceiverGet",
           summary: "Pre-payment Base USDC receiver & seller safety verification ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.receiverAuditUsd), currency: "USD" },
+          },
           parameters: [
             { name: "address", in: "query", required: true, schema: { type: "string", pattern: "^0x[a-fA-F0-9]{40}$" } },
           ],
@@ -251,6 +271,10 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
         post: {
           operationId: "auditBaseReceiverPost",
           summary: "Pre-payment Base USDC receiver & seller safety verification via POST ($0.002 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.receiverAuditUsd), currency: "USD" },
+          },
           requestBody: {
             required: true,
             content: {
