@@ -1,0 +1,31 @@
+{
+  "name": "basesignal-x402",
+  "version": "1.0.0",
+  "description": "Live Base Mainnet DeFi Signals (ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL), Base USDC Whale Transfer Flow (eth_getLogs), and Pre-Payment Base USDC Receiver Audit via x402 & MCP.",
+  "type": "module",
+  "main": "server.js",
+  "bin": {
+    "basesignal-x402": "./bin/cli.mjs"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/verify.mjs"
+  },
+  "keywords": [
+    "base",
+    "defi",
+    "signals",
+    "whale-tracking",
+    "usdc",
+    "x402",
+    "mcp",
+    "erc20",
+    "pre-payment-audit",
+    "ai-agent"
+  ],
+  "author": "Gewenbo (gewenbo.eth)",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
