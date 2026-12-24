@@ -18,9 +18,12 @@ import {
   auditBaseReceiver,
   getBaseSignals,
   getBaseWhaleFlow,
+  getSampleEndpointDemand,
   getSampleReceiverAudit,
   getSampleSignals,
   getSampleWhaleFlow,
+  measureEndpointDemand,
+  validateEndpointDemandInput,
   validateReceiverInput,
   validateSignalInput,
   validateWhaleFlowInput,
@@ -261,6 +264,8 @@ export async function routeRequest(req, res) {
           ? getSampleWhaleFlow()
           : mode === "receiver-audit"
           ? getSampleReceiverAudit()
+          : mode === "endpoint-demand"
+          ? getSampleEndpointDemand()
           : getSampleSignals();
       return sendHtml(req, res, 200, renderReportPage({ mode, report }));
     }
@@ -280,6 +285,7 @@ export async function routeRequest(req, res) {
           { path: "/api/base/signals", usd: PRICING.signalsUsd },
           { path: "/api/base/whale-flow", usd: PRICING.whaleFlowUsd },
           { path: "/api/base/receiver-audit", usd: PRICING.receiverAuditUsd },
+          { path: "/api/base/endpoint-demand", usd: PRICING.endpointDemandUsd },
         ],
       });
     }
@@ -292,6 +298,9 @@ export async function routeRequest(req, res) {
     }
     if (pathname === "/api/sample/receiver-audit" && (req.method === "GET" || req.method === "HEAD")) {
       return sendJson(req, res, 200, getSampleReceiverAudit());
+    }
+    if (pathname === "/api/sample/endpoint-demand" && (req.method === "GET" || req.method === "HEAD")) {
+      return sendJson(req, res, 200, getSampleEndpointDemand());
     }
 
     if (pathname === "/api/preview" && req.method === "POST") {
@@ -307,6 +316,12 @@ export async function routeRequest(req, res) {
         const errMsg = validateReceiverInput(payload);
         if (errMsg) return sendJson(req, res, 400, { error: errMsg });
         return sendJson(req, res, 200, await auditBaseReceiver(payload));
+      }
+      if (mode === "endpoint-demand") {
+        const payload = body.url ? body : { ...body, sample: true };
+        const errMsg = validateEndpointDemandInput(payload);
+        if (errMsg) return sendJson(req, res, 400, { error: errMsg });
+        return sendJson(req, res, 200, await measureEndpointDemand(payload));
       }
       const errMsg = validateSignalInput(body);
       if (errMsg) return sendJson(req, res, 400, { error: errMsg });
@@ -423,6 +438,35 @@ export async function routeRequest(req, res) {
         },
         validateInput: () => validateReceiverInput(params),
         runner: () => auditBaseReceiver(params),
+      });
+    }
+
+    // Paid x402 Route 4: /api/base/endpoint-demand ($0.005 Base USDC — 50x cheaper than Kristo $0.25)
+    if (pathname === "/api/base/endpoint-demand" && (req.method === "GET" || req.method === "POST" || req.method === "HEAD")) {
+      const params =
+        req.method === "POST"
+          ? await readJsonBody(req)
+          : {
+              url: parsedUrl.searchParams.get("url") || "",
+              lookbackBlocks: parsedUrl.searchParams.get("lookbackBlocks") || 2000,
+              sample: parsedUrl.searchParams.get("sample") === "true",
+            };
+      return handlePaidX402Route({
+        req,
+        res,
+        baseUrl,
+        amountAtomic: PRICING.endpointDemandAtomic,
+        description:
+          "Live x402 endpoint demand scanner: probe 402 payTo, verify Base USDC settlements, distinct payers & receiver safety ($0.005 Base USDC)",
+        bazaarMeta: {
+          method: req.method === "POST" ? "POST" : "GET",
+          queryParams: { url: "https://basesignal.psyverse.fun/api/base/signals", lookbackBlocks: "2000" },
+          bodyParams: { url: "https://basesignal.psyverse.fun/api/base/signals", lookbackBlocks: 2000 },
+          requiredParams: ["url"],
+          outputExample: getSampleEndpointDemand(),
+        },
+        validateInput: () => validateEndpointDemandInput(params),
+        runner: () => measureEndpointDemand(params),
       });
     }
 

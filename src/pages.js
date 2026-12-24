@@ -160,10 +160,15 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
         <h2>GET/POST /api/base/receiver-audit</h2>
         <p>Audit any Base USDC receiver before paying: EOA vs contract bytecode, nonce, ETH gas, USDC balance, recent transfer logs &amp; SAFE/HIGH_RISK verdict.</p>
       </div>
+      <div class="card">
+        <div class="pill">$0.005 Base USDC · 50x Cheaper</div>
+        <h2>GET/POST /api/base/endpoint-demand</h2>
+        <p>Probe any x402 URL, extract its 402 <span class="mono">payTo</span>, audit receiver safety, and count real Base USDC settlements &amp; distinct payers (vs $0.25).</p>
+      </div>
     </section>
 
     <section id="tester" class="card">
-      <h2>Live Base DeFi Signal, Whale Flow &amp; Receiver Safety Terminal</h2>
+      <h2>Live Base DeFi Signal, Whale Flow, Receiver &amp; Demand Terminal</h2>
       <div class="grid" style="margin-bottom:12px;">
         <div>
           <label for="mode">Telemetry Mode</label>
@@ -180,6 +185,10 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
         <div>
           <label for="receiverAddr">Receiver 0x Address (Audit Mode)</label>
           <input id="receiverAddr" value="0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C" />
+        </div>
+        <div>
+          <label for="targetUrl">x402 URL (Endpoint Demand Mode)</label>
+          <input id="targetUrl" value="https://basesignal.psyverse.fun/api/base/signals" />
         </div>
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:10px;">
@@ -237,12 +246,13 @@ export function renderHomePage(baseUrl = CANONICAL_URL) {
         const tokens = document.getElementById("tokens").value.trim();
         const minUsd = Number(document.getElementById("minUsd").value || 50000);
         const address = document.getElementById("receiverAddr").value.trim();
+        const url = document.getElementById("targetUrl").value.trim();
         document.getElementById("reportLink").href = "/report?mode=" + encodeURIComponent(mode);
         try {
           const res = await fetch("/api/preview", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ mode, tokens, minUsd, address }),
+            body: JSON.stringify({ mode, tokens, minUsd, address, url }),
           });
           out.textContent = JSON.stringify(await res.json(), null, 2);
         } catch (e) {
@@ -373,10 +383,11 @@ export function renderGuidePage(guide) {
             <option value="signals">Base DeFi Signals</option>
             <option value="whale-flow">Base USDC Whale Flow</option>
             <option value="receiver-audit">Pre-Pay Receiver Audit</option>
+            <option value="endpoint-demand">x402 Endpoint Demand ($0.005)</option>
           </select>
         </div>
         <div>
-          <label for="gInput">Tokens or 0x Address</label>
+          <label for="gInput">Tokens, 0x Address, or https:// URL</label>
           <input id="gInput" value="ETH,AERO,DEGEN,VIRTUAL" />
         </div>
         <div style="display:flex;align-items:end;">
@@ -403,6 +414,8 @@ export function renderGuidePage(guide) {
         out.textContent = "Fetching live Base telemetry...";
         const payload = mode === "receiver-audit"
           ? { mode, address: /^0x[a-fA-F0-9]{40}$/.test(val) ? val : "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C" }
+          : mode === "endpoint-demand"
+          ? { mode, url: /^https:\/\//i.test(val) ? val : "https://basesignal.psyverse.fun/api/base/signals" }
           : mode === "whale-flow"
           ? { mode, minUsd: 50000 }
           : { mode, tokens: val || "ETH,AERO,DEGEN,VIRTUAL" };

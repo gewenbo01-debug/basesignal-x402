@@ -1,7 +1,7 @@
 export const PORT = Number(process.env.PORT || 3000);
 export const SERVICE_ID = "io.github.gewenbo01-debug/basesignal-x402";
 export const SERVICE_NAME = "BaseSignal x402";
-export const SERVICE_VERSION = "1.0.0";
+export const SERVICE_VERSION = "1.1.0";
 export const CANONICAL_URL = "https://basesignal.psyverse.fun";
 export const HUB_URL = "https://sovereign-ai.psyverse.fun";
 export const GITHUB_REPO_URL = "https://github.com/gewenbo01-debug/basesignal-x402";
@@ -27,6 +27,8 @@ export const PRICING = {
   whaleFlowAtomic: "2000", // $0.002 Base USDC
   receiverAuditUsd: 0.002,
   receiverAuditAtomic: "2000", // $0.002 Base USDC
+  endpointDemandUsd: 0.005,
+  endpointDemandAtomic: "5000", // $0.005 Base USDC (50x cheaper than Kristo $0.25)
   kitUsd: 19,
 };
 
@@ -121,6 +123,7 @@ export const SAMPLE_SCENARIOS = [
   { mode: "signals", label: "Live Base DeFi Signals (ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL)" },
   { mode: "whale-flow", label: "Base Mainnet USDC Whale Flow (eth_getLogs >= $50k)" },
   { mode: "receiver-audit", label: "Pre-Payment Base USDC Receiver Audit (0x240C...9F8C)" },
+  { mode: "endpoint-demand", label: "x402 Endpoint Demand Scanner ($0.005 vs Kristo $0.25)" },
 ];
 
 export const BASESIGNAL_GUIDES = [
@@ -341,6 +344,50 @@ export const BASESIGNAL_GUIDES = [
       {
         q: "Is the kit safe to run inside serverless functions?",
         a: "Yes. It uses zero native binaries and standard Node.js 18+ fetch with strict 6s timeouts.",
+      },
+    ],
+  },
+  {
+    slug: "x402-endpoint-demand-measurement-base-usdc",
+    title: "Measure Real Base USDC Demand on Any x402 Endpoint ($0.005 vs $0.25)",
+    description:
+      "Probe any x402 endpoint's live 402 payTo address and scan Base Mainnet USDC Transfer logs to verify real distinct payers, settlement counts, and USDC volume before buying or listing.",
+    summary:
+      "Catalog view counts can be inflated or stale. BaseSignal probes any HTTPS x402 endpoint's live 402 response, extracts its payTo address, and scans Base USDC Transfer logs at $0.005/call (50x cheaper than $0.25 alternatives).",
+    competitor: "Kristo Intelligence ($0.25/call)",
+    competitorRule:
+      "Use Kristo Intelligence's batch snapshots if you want multi-week historical rollups across thousands of archived blocks without running your own archive RPC.",
+    pitfalls: [
+      "Listing directories only show self-reported prices or page views, not whether real wallets actually paid USDC on Base.",
+      "Paying $0.25 per endpoint demand lookup costs $25 to screen 100 candidate endpoints, vs $0.50 on BaseSignal ($0.005/call).",
+      "Single-wallet payTo addresses shared across multiple routes can overstate demand for a single route unless explicitly flagged.",
+    ],
+    rows: [
+      ["Price per Call", "$0.005 Base USDC", "$0.250 Base USDC (50x costlier)"],
+      ["Probe + Receiver Audit", "Includes live 402 probe + payTo safety verdict", "Aggregate table only"],
+      ["SSRF & Input Guard", "Blocks private IPs & validates URL before settlement", "Standard URL check"],
+      ["MCP & CLI Access", "measure_x402_endpoint_demand + --endpoint-demand", "REST only"],
+    ],
+    faqs: [
+      {
+        q: "How does endpoint demand measurement extract payTo?",
+        a: "It probes the target HTTPS URL, decodes the Base64 PAYMENT-REQUIRED header or JSON 402 accepts[] payload, and extracts payTo, network, asset, and unit price.",
+      },
+      {
+        q: "Can on-chain Base USDC logs prove which exact route was paid?",
+        a: "No. An ERC-20 Transfer log records payer, recipient, and amount—not the HTTP path. BaseSignal reports this caveat transparently alongside payer totals.",
+      },
+      {
+        q: "How many Base blocks does it scan?",
+        a: "Default 2,000 blocks (~66 minutes on Base's 2s block time) in 500-block RPC chunks, configurable from 100 to 10,000 blocks.",
+      },
+      {
+        q: "Are private or localhost URLs blocked?",
+        a: "Yes. Strict SSRF protection blocks localhost, RFC1918, link-local, and non-HTTPS targets before any x402 settlement.",
+      },
+      {
+        q: "How does this compare to /api/base/receiver-audit?",
+        a: "receiver-audit checks a known 0x address for $0.002; endpoint-demand probes an HTTPS x402 URL, extracts its payTo, audits the receiver, and aggregates Base USDC payers for $0.005.",
       },
     ],
   },

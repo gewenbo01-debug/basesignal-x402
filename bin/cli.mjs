@@ -4,9 +4,11 @@ import {
   auditBaseReceiver,
   getBaseSignals,
   getBaseWhaleFlow,
+  getSampleEndpointDemand,
   getSampleReceiverAudit,
   getSampleSignals,
   getSampleWhaleFlow,
+  measureEndpointDemand,
 } from "../src/baseEngine.js";
 import { handleMcpRequest } from "../src/mcp.js";
 
@@ -45,11 +47,16 @@ if (args.includes("--stdio")) {
   const address = getArg("--receiver", "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C");
   const out = args.includes("--sample") ? getSampleReceiverAudit() : await auditBaseReceiver({ address });
   console.log(JSON.stringify(out, null, 2));
+} else if (args.includes("--endpoint-demand")) {
+  const url = getArg("--endpoint-demand", "https://basesignal.psyverse.fun/api/base/signals");
+  const out = args.includes("--sample") ? getSampleEndpointDemand() : await measureEndpointDemand({ url });
+  console.log(JSON.stringify(out, null, 2));
 } else {
   console.log(`BaseSignal x402 CLI (https://basesignal.psyverse.fun)
 Usage:
   basesignal-x402 --stdio
   basesignal-x402 --signals [ETH,ONDO,KAITO,DEGEN,AERO,VIRTUAL] [--sample]
   basesignal-x402 --whales [50000] [--sample]
-  basesignal-x402 --receiver <0xAddress> [--sample]`);
+  basesignal-x402 --receiver <0xAddress> [--sample]
+  basesignal-x402 --endpoint-demand <https://...> [--sample]`);
 }

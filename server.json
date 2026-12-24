@@ -1,12 +1,12 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.gewenbo01-debug/basesignal-x402",
-  "description": "Live Base DeFi signals, Base USDC eth_getLogs whale flows & pre-pay receiver audit via x402 & MCP.",
+  "description": "Live Base DeFi signals, Base USDC eth_getLogs whale flows, pre-pay receiver audit & x402 endpoint demand scanner via x402 & MCP.",
   "repository": {
     "url": "https://github.com/gewenbo01-debug/basesignal-x402",
     "source": "github"
   },
-  "version": "1.0.0",
+  "version": "1.1.0",
   "remotes": [
     {
       "type": "streamable-http",

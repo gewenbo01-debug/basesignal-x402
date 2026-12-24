@@ -1,7 +1,7 @@
 {
   "name": "basesignal-x402",
-  "version": "1.0.0",
-  "description": "Live Base Mainnet DeFi Signals (ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL), Base USDC Whale Transfer Flow (eth_getLogs), and Pre-Payment Base USDC Receiver Audit via x402 & MCP.",
+  "version": "1.1.0",
+  "description": "Live Base Mainnet DeFi Signals (ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL), Base USDC Whale Transfer Flow (eth_getLogs), Pre-Payment Base USDC Receiver Audit, and x402 Endpoint Demand Scanner ($0.005 vs $0.25) via x402 & MCP.",
   "type": "module",
   "main": "server.js",
   "bin": {

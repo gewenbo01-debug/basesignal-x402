@@ -13,9 +13,12 @@ import {
   auditBaseReceiver,
   getBaseSignals,
   getBaseWhaleFlow,
+  getSampleEndpointDemand,
   getSampleReceiverAudit,
   getSampleSignals,
   getSampleWhaleFlow,
+  measureEndpointDemand,
+  validateEndpointDemandInput,
   validateReceiverInput,
   validateSignalInput,
   validateWhaleFlowInput,
@@ -86,6 +89,27 @@ const TOOL_LIST = [
     },
   },
   {
+    name: "measure_x402_endpoint_demand",
+    description:
+      "Probe any public HTTPS x402 endpoint, extract its 402 payTo address, audit the receiver, and aggregate Base Mainnet USDC settlements, distinct payers, and honest coverage caveats ($0.005 vs $0.25 alternatives).",
+    annotations: {
+      title: "x402 Endpoint Base USDC Demand Scanner",
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        url: { type: "string", format: "uri", description: "Public HTTPS x402 endpoint URL to probe and measure" },
+        lookbackBlocks: { type: "number", minimum: 100, maximum: 10000, description: "Recent Base blocks to scan in 500-block chunks (default 2000)" },
+        sample: { type: "boolean", description: "Return calibrated offline sample demand measurement" },
+      },
+    },
+  },
+  {
     name: "get_basesignal_health",
     description: "Check BaseSignal x402 service health, Base USDC treasury address, and live RPC engine status.",
     annotations: {
@@ -115,7 +139,7 @@ const TOOL_LIST = [
       type: "object",
       additionalProperties: false,
       properties: {
-        mode: { type: "string", enum: ["signals", "whale-flow", "receiver-audit"], description: "Sample mode to preview" },
+        mode: { type: "string", enum: ["signals", "whale-flow", "receiver-audit", "endpoint-demand"], description: "Sample mode to preview" },
       },
     },
   },
@@ -193,6 +217,7 @@ export async function handleMcpRequest(rpc, { baseUrl = CANONICAL_URL, headers =
             signals: "$0.002 Base USDC",
             whaleFlow: "$0.002 Base USDC",
             receiverAudit: "$0.002 Base USDC",
+            endpointDemand: "$0.005 Base USDC",
           },
           selfHostedKit: { priceUsd: PRICING.kitUsd, files: 8, chains: ["base", "arbitrum", "polygon", "ethereum", "optimism"] },
         }),
@@ -206,6 +231,8 @@ export async function handleMcpRequest(rpc, { baseUrl = CANONICAL_URL, headers =
           ? getSampleWhaleFlow()
           : m === "receiver-audit"
           ? getSampleReceiverAudit()
+          : m === "endpoint-demand"
+          ? getSampleEndpointDemand()
           : getSampleSignals();
       return { jsonrpc: "2.0", id, result: jsonContent(data) };
     }
@@ -302,6 +329,38 @@ export async function handleMcpRequest(rpc, { baseUrl = CANONICAL_URL, headers =
         }
       }
       return { jsonrpc: "2.0", id, result: jsonContent(await auditBaseReceiver(payload)) };
+    }
+
+    if (toolName === "measure_x402_endpoint_demand") {
+      const payload = args.url ? args : { ...args, sample: true };
+      const errMsg = validateEndpointDemandInput(payload);
+      if (errMsg) return { jsonrpc: "2.0", id, error: { code: -32602, message: errMsg } };
+      const paymentPayload = extractPaymentHeader(headers);
+      if (paymentPayload) {
+        const settled = await verifyAndSettleX402({
+          paymentPayload,
+          amountAtomic: PRICING.endpointDemandAtomic,
+          resourceUrl: `${baseUrl}/api/base/endpoint-demand`,
+          description: "Live x402 endpoint demand measurement ($0.005 Base USDC)",
+        });
+        if (!settled.ok) {
+          return {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              ...jsonContent(
+                buildPaymentRequiredBody({
+                  amountAtomic: PRICING.endpointDemandAtomic,
+                  resourceUrl: `${baseUrl}/api/base/endpoint-demand`,
+                  description: "Live x402 endpoint demand measurement ($0.005 Base USDC)",
+                })
+              ),
+            },
+          };
+        }
+      }
+      return { jsonrpc: "2.0", id, result: jsonContent(await measureEndpointDemand(payload)) };
     }
 
     return { jsonrpc: "2.0", id, error: { code: -32601, message: `Unknown tool: ${toolName}` } };

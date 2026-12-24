@@ -16,7 +16,7 @@ import {
   SERVICE_NAME,
   SERVICE_VERSION,
 } from "./config.js";
-import { getSampleReceiverAudit, getSampleSignals, getSampleWhaleFlow } from "./baseEngine.js";
+import { getSampleEndpointDemand, getSampleReceiverAudit, getSampleSignals, getSampleWhaleFlow } from "./baseEngine.js";
 
 function buildAccept(amountAtomic, description, resourceUrl) {
   return [
@@ -75,12 +75,24 @@ export function buildX402Catalog(baseUrl = CANONICAL_URL) {
         `${baseUrl}/api/base/receiver-audit`
       ),
     },
+    {
+      method: "GET",
+      url: `${baseUrl}/api/base/endpoint-demand`,
+      pricing: "$0.005 USDC (Base)",
+      description:
+        "Live x402 endpoint demand measurement: probe 402 payTo, scan Base USDC Transfer settlements, distinct payers, receiver safety & coverage ($0.005 Base USDC vs $0.25)",
+      accepts: buildAccept(
+        PRICING.endpointDemandAtomic,
+        "Live x402 endpoint Base USDC demand & payer verification ($0.005 Base USDC)",
+        `${baseUrl}/api/base/endpoint-demand`
+      ),
+    },
   ];
 
   return {
     version: "x402/2",
     x402Version: 2,
-    service: `${SERVICE_NAME} — Live Base DeFi Signals, USDC Whale Flow & Pre-Payment Receiver Audit`,
+    service: `${SERVICE_NAME} — Live Base DeFi Signals, USDC Whale Flow, Receiver Audit & x402 Endpoint Demand`,
     payTo: PAY_TO_ADDRESS,
     network: "eip155:8453",
     sampleUrl: `${baseUrl}/api/sample/signals`,
@@ -88,6 +100,7 @@ export function buildX402Catalog(baseUrl = CANONICAL_URL) {
       `${baseUrl}/api/base/signals`,
       `${baseUrl}/api/base/whale-flow`,
       `${baseUrl}/api/base/receiver-audit`,
+      `${baseUrl}/api/base/endpoint-demand`,
     ],
     accepts: endpoints[0].accepts,
     endpoints,
@@ -118,6 +131,7 @@ export function buildMcpManifest(baseUrl = CANONICAL_URL) {
         { path: "/api/base/signals", method: "GET", priceUsd: "0.002", amountAtomic: PRICING.signalsAtomic },
         { path: "/api/base/whale-flow", method: "GET", priceUsd: "0.002", amountAtomic: PRICING.whaleFlowAtomic },
         { path: "/api/base/receiver-audit", method: "GET", priceUsd: "0.002", amountAtomic: PRICING.receiverAuditAtomic },
+        { path: "/api/base/endpoint-demand", method: "GET", priceUsd: "0.005", amountAtomic: PRICING.endpointDemandAtomic },
       ],
     },
     repository: GITHUB_REPO_URL,
@@ -128,6 +142,7 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
   const sampleSignals = getSampleSignals();
   const sampleWhales = getSampleWhaleFlow();
   const sampleReceiver = getSampleReceiverAudit();
+  const sampleDemand = getSampleEndpointDemand();
 
   return {
     openapi: "3.1.0",
@@ -135,9 +150,9 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
       title: SERVICE_NAME,
       version: SERVICE_VERSION,
       description:
-        "Zero-API-key Base DeFi signals, Base USDC whale flow scanner via eth_getLogs, and pre-payment Base USDC receiver safety audit via x402 & MCP.",
+        "Zero-API-key Base DeFi signals, Base USDC whale flow scanner via eth_getLogs, pre-payment Base USDC receiver safety audit, and x402 endpoint demand measurement via x402 & MCP.",
       contact: { name: "Psyverse", url: PAYMENT_PORTAL },
-      "x-guidance": `1. Test FREE /api/health, /api/sample/signals, /api/sample/whale-flow, /api/sample/receiver-audit, or /mcp first. 2. Paid x402 routes require EIP-3009 Base USDC to ${PAY_TO_ADDRESS} via PAYMENT-SIGNATURE ($0.002). 3. Self-host the $19 BaseSignal DeFi Kit ZIP via POST /api/verify-tx.`,
+      "x-guidance": `1. Test FREE /api/health, /api/sample/signals, /api/sample/whale-flow, /api/sample/receiver-audit, /api/sample/endpoint-demand, or /mcp first. 2. Paid x402 routes require EIP-3009 Base USDC to ${PAY_TO_ADDRESS} via PAYMENT-SIGNATURE ($0.002–$0.005). 3. Self-host the $19 BaseSignal DeFi Kit ZIP via POST /api/verify-tx.`,
     },
     servers: [{ url: baseUrl }],
     paths: {
@@ -176,6 +191,16 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
           security: [],
           responses: {
             "200": { description: "Sample receiver audit JSON", content: { "application/json": { example: sampleReceiver } } },
+          },
+        },
+      },
+      "/api/sample/endpoint-demand": {
+        get: {
+          operationId: "getSampleEndpointDemand",
+          summary: "Calibrated offline x402 endpoint demand measurement sample",
+          security: [],
+          responses: {
+            "200": { description: "Sample endpoint demand JSON", content: { "application/json": { example: sampleDemand } } },
           },
         },
       },
@@ -292,10 +317,49 @@ export function buildOpenApiSpec(baseUrl = CANONICAL_URL) {
           responses: { "200": { description: "Receiver safety verdict" }, "402": { description: "Payment Required (x402 Base USDC)" } },
         },
       },
+      "/api/base/endpoint-demand": {
+        get: {
+          operationId: "measureEndpointDemandGet",
+          summary: "Measure real Base USDC settlements & distinct payers on any x402 endpoint ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.endpointDemandUsd), currency: "USD" },
+          },
+          parameters: [
+            { name: "url", in: "query", required: true, schema: { type: "string", format: "uri" } },
+            { name: "lookbackBlocks", in: "query", required: false, schema: { type: "number", default: 2000 } },
+          ],
+          responses: { "200": { description: "Measured x402 endpoint demand" }, "402": { description: "Payment Required (x402 Base USDC)" } },
+        },
+        post: {
+          operationId: "measureEndpointDemandPost",
+          summary: "Measure real Base USDC settlements & distinct payers on any x402 endpoint via POST ($0.005 Base USDC)",
+          "x-payment-info": {
+            protocols: [{ x402: { network: "eip155:8453", asset: "USDC" } }],
+            price: { mode: "fixed", amount: String(PRICING.endpointDemandUsd), currency: "USD" },
+          },
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["url"],
+                  properties: {
+                    url: { type: "string", format: "uri", example: "https://basesignal.psyverse.fun/api/base/signals" },
+                    lookbackBlocks: { type: "number", example: 2000 },
+                  },
+                },
+              },
+            },
+          },
+          responses: { "200": { description: "Measured x402 endpoint demand" }, "402": { description: "Payment Required (x402 Base USDC)" } },
+        },
+      },
       "/mcp": {
         post: {
           operationId: "mcpRpc",
-          summary: "Streamable HTTP MCP endpoint (6 read-only Base DeFi tools)",
+          summary: "Streamable HTTP MCP endpoint (7 read-only Base DeFi & x402 telemetry tools)",
           security: [],
           responses: { "200": { description: "JSON-RPC 2.0 MCP response" } },
         },
@@ -317,11 +381,13 @@ export function buildLlmsTxt(baseUrl = CANONICAL_URL) {
 - Sample Base Signals: ${baseUrl}/api/sample/signals
 - Sample Base USDC Whale Flow: ${baseUrl}/api/sample/whale-flow
 - Sample Pre-Pay Receiver Audit: ${baseUrl}/api/sample/receiver-audit
+- Sample x402 Endpoint Demand: ${baseUrl}/api/sample/endpoint-demand
 
 ## Paid x402 Endpoints (Base Mainnet USDC · eip155:8453)
 - GET|POST ${baseUrl}/api/base/signals ($0.002 USDC) — Multi-pair Base DEX momentum, buy/sell pressure & liquidity depth
 - GET|POST ${baseUrl}/api/base/whale-flow ($0.002 USDC) — Base USDC eth_getLogs whale transfer scanner & DEX flow classification
 - GET|POST ${baseUrl}/api/base/receiver-audit ($0.002 USDC) — Pre-payment Base USDC receiver audit (bytecode, nonce, balances, recent logs, SHA-256 receipt)
+- GET|POST ${baseUrl}/api/base/endpoint-demand ($0.005 USDC) — Live x402 endpoint demand scanner (proves 402 payTo, distinct payers, Base USDC volume & receiver safety)
 
 ## Self-Hosted Kit & Bundle
 - BaseSignal DeFi Kit ($19 ZIP, 8 files): ${baseUrl}/#kit

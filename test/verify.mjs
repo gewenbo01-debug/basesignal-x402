@@ -2,11 +2,16 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import http from "node:http";
 import {
+  assertSafePublicUrl,
   evaluateReceiverRisk,
+  getSampleEndpointDemand,
   getSampleReceiverAudit,
   getSampleSignals,
   getSampleWhaleFlow,
+  measureEndpointDemand,
+  parseX402PaymentRequirements,
   scorePairSignal,
+  validateEndpointDemandInput,
   validateReceiverInput,
   validateSignalInput,
   validateWhaleFlowInput,
@@ -71,6 +76,99 @@ import { buildSampleZipBuffer, buildZipBuffer, signKitToken, verifyKitToken } fr
   assert.equal(validateReceiverInput({ address: "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C" }), null);
   assert.ok(validateSignalInput({ address: "bad" }));
   assert.ok(validateWhaleFlowInput({ lookbackBlocks: 9999 }));
+  assert.ok(validateEndpointDemandInput({ url: "http://127.0.0.1:3000/api" }));
+  assert.ok(validateEndpointDemandInput({ url: "https://localhost/secret" }));
+  assert.equal(validateEndpointDemandInput({ url: "https://basesignal.psyverse.fun/api/base/signals" }), null);
+  await assert.rejects(
+    () => assertSafePublicUrl("https://evil.test/api", async () => [{ address: "10.0.0.5", family: 4 }]),
+    /private DNS/i
+  );
+
+  const parsedHeader = parseX402PaymentRequirements({
+    status: 402,
+    paymentRequiredHeader: Buffer.from(
+      JSON.stringify({
+        accepts: [
+          {
+            scheme: "exact",
+            network: "eip155:8453",
+            amount: "5000",
+            asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            payTo: "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C",
+          },
+        ],
+      })
+    ).toString("base64"),
+  });
+  assert.equal(parsedHeader.is402, true);
+  assert.equal(parsedHeader.payTo, "0x240c74a953fc04fe8cd713c68b53e94d9b449f8c");
+  assert.equal(parsedHeader.priceUsdc, 0.005);
+
+  const mockDemand = await measureEndpointDemand(
+    { url: "https://mock.psyverse.fun/api/paid", lookbackBlocks: 400 },
+    {
+      lookupFn: async () => [{ address: "1.1.1.1", family: 4 }],
+      fetchFn: async (target, init = {}) => {
+        if (String(target).startsWith("https://mock.psyverse.fun")) {
+          return new Response(
+            JSON.stringify({
+              accepts: [
+                {
+                  scheme: "exact",
+                  network: "eip155:8453",
+                  amount: "1000",
+                  asset: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                  payTo: "0x240C74A953Fc04Fe8cD713c68b53e94d9b449F8C",
+                },
+              ],
+            }),
+            { status: 402, headers: { "Content-Type": "application/json" } }
+          );
+        }
+        const rpcBody = JSON.parse(init.body || "{}");
+        if (rpcBody.method === "eth_blockNumber") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x1000" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getCode") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getTransactionCount") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0xe" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getBalance") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x38d7ea4c68000" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_call") {
+          return new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0xf1b30" }), { status: 200 });
+        }
+        if (rpcBody.method === "eth_getLogs") {
+          return new Response(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              result: [
+                {
+                  transactionHash: "0x" + "a".repeat(64),
+                  topics: [
+                    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                    "0x000000000000000000000000679ecda12e6a1f9fbe16dd91f73c43b86a1f54b2",
+                    "0x000000000000000000000000240c74a953fc04fe8cd713c68b53e94d9b449f8c",
+                  ],
+                  data: "0x00000000000000000000000000000000000000000000000000000000000003e8",
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("{}", { status: 200 });
+      },
+    }
+  );
+  assert.equal(mockDemand.mode, "base-rpc-endpoint-demand-live");
+  assert.equal(mockDemand.demand.settlements, 1);
+  assert.equal(mockDemand.demand.distinctPayers, 1);
+  assert.equal(mockDemand.demand.totalUsdc, 0.001);
 }
 
 // 3. ZIP & Kit HMAC Token tests
@@ -113,6 +211,19 @@ import { buildSampleZipBuffer, buildZipBuffer, signKitToken, verifyKitToken } fr
     });
     assert.equal(invalidWithPay.status, 400);
 
+    const demand402 = await fetch(`${base}/api/base/endpoint-demand`);
+    assert.equal(demand402.status, 402);
+    assert.ok(demand402.headers.get("payment-required"));
+
+    const ssrfDemand = await fetch(`${base}/api/base/endpoint-demand?url=${encodeURIComponent("http://127.0.0.1:8080")}`, {
+      headers: { "PAYMENT-SIGNATURE": Buffer.from("{}").toString("base64") },
+    });
+    assert.equal(ssrfDemand.status, 400);
+
+    const sampleDemand = await fetch(`${base}/api/sample/endpoint-demand`).then((r) => r.json());
+    assert.equal(sampleDemand.ok, true);
+    assert.equal(sampleDemand.demand.distinctPayers, 2);
+
     const sampleSig = await fetch(`${base}/api/sample/signals`).then((r) => r.json());
     assert.equal(sampleSig.ok, true);
     assert.equal(sampleSig.signals.length, 6);
@@ -128,7 +239,7 @@ import { buildSampleZipBuffer, buildZipBuffer, signKitToken, verifyKitToken } fr
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     }).then((r) => r.json());
-    assert.equal(mcpList.result.tools.length, 6);
+    assert.equal(mcpList.result.tools.length, 7);
     assert.ok(mcpList.result.tools.every((t) => t.annotations?.readOnlyHint === true));
   } finally {
     server.close();
@@ -152,6 +263,7 @@ import { buildSampleZipBuffer, buildZipBuffer, signKitToken, verifyKitToken } fr
   assert.equal(getSampleSignals().signals.length, 6);
   assert.equal(getSampleWhaleFlow().transfers.length, 3);
   assert.equal(getSampleReceiverAudit().verdict, "SAFE");
+  assert.equal(getSampleEndpointDemand().demand.settlements, 4);
 }
 
 console.log("ALL BASESIGNAL TESTS PASSED (5/5 suites)");

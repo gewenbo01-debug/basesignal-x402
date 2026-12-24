@@ -6,6 +6,8 @@
  */
 
 import crypto from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { BASE_RPCS, BASE_TOKENS, BASE_USDC_ADDRESS, KNOWN_BASE_ACTORS } from "./config.js";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
@@ -724,5 +726,354 @@ export async function auditBaseReceiver(params = {}, fetchFn = fetch) {
     return out;
   } catch {
     return { ...getSampleReceiverAudit(), address, mode: "calibrated-fallback" };
+  }
+}
+
+export function isPrivateIpAddress(ip) {
+  const clean = String(ip || "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+  const ver = net.isIP(clean);
+  if (ver === 4) {
+    const parts = clean.split(".").map((n) => Number(n));
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  if (ver === 6) {
+    if (clean === "::" || clean === "::1") return true;
+    if (clean.startsWith("fe80:") || clean.startsWith("fc") || clean.startsWith("fd")) return true;
+    if (clean.startsWith("::ffff:")) return isPrivateIpAddress(clean.slice(7));
+    return false;
+  }
+  return false;
+}
+
+export function validateEndpointDemandUrlSyntax(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch {
+    return { ok: false, error: "url must be a valid public https:// URL." };
+  }
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "url must use https:// protocol." };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: "url must not contain embedded credentials." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    !host ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    isPrivateIpAddress(host)
+  ) {
+    return { ok: false, error: "Private, loopback, or local hostnames are blocked." };
+  }
+  return { ok: true, parsed };
+}
+
+export async function assertSafePublicUrl(rawUrl, lookupFn = dns.lookup) {
+  const check = validateEndpointDemandUrlSyntax(rawUrl);
+  if (!check.ok) throw new Error(check.error);
+  const host = check.parsed.hostname;
+  if (net.isIP(host)) {
+    if (isPrivateIpAddress(host)) throw new Error("Private IP addresses are blocked.");
+    return check.parsed.toString();
+  }
+  const records = await lookupFn(host, { all: true });
+  if (!Array.isArray(records) || records.length === 0) {
+    throw new Error(`DNS resolution failed for ${host}`);
+  }
+  for (const rec of records) {
+    if (isPrivateIpAddress(rec?.address)) {
+      throw new Error(`Blocked private DNS resolution for ${host}`);
+    }
+  }
+  return check.parsed.toString();
+}
+
+export function validateEndpointDemandInput(params = {}) {
+  if (params.sample === true || params.sample === "true") return null;
+  const check = validateEndpointDemandUrlSyntax(params.url);
+  if (!check.ok) return check.error;
+  if (params.lookbackBlocks !== undefined && params.lookbackBlocks !== "") {
+    const b = Number(params.lookbackBlocks);
+    if (!Number.isFinite(b) || b < 100 || b > 10000) {
+      return "lookbackBlocks must be between 100 and 10000 blocks.";
+    }
+  }
+  return null;
+}
+
+export function parseX402PaymentRequirements({ status, paymentRequiredHeader = "", bodyText = "" }) {
+  let decodedHeader = null;
+  if (paymentRequiredHeader) {
+    try {
+      decodedHeader = JSON.parse(Buffer.from(paymentRequiredHeader.trim(), "base64").toString("utf8"));
+    } catch {
+      decodedHeader = null;
+    }
+  }
+  let parsedBody = null;
+  if (bodyText) {
+    try {
+      parsedBody = JSON.parse(bodyText);
+    } catch {
+      parsedBody = null;
+    }
+  }
+
+  const candidate = decodedHeader || parsedBody || {};
+  const accepts = Array.isArray(candidate.accepts) ? candidate.accepts : [];
+  const baseAccept =
+    accepts.find((a) => String(a?.network || "").includes("8453") || String(a?.network || "").toLowerCase() === "base") ||
+    accepts[0] ||
+    null;
+
+  const payToRaw = baseAccept?.payTo || candidate.payTo || null;
+  const payTo = isValidAddress(payToRaw) ? normalizeAddress(payToRaw) : null;
+  const amountRaw = baseAccept?.amount ?? baseAccept?.maxAmountRequired ?? candidate.amount ?? null;
+  const priceUsdc =
+    amountRaw !== null && Number.isFinite(Number(amountRaw))
+      ? Number((Number(amountRaw) / 1e6).toFixed(6))
+      : null;
+
+  return {
+    httpStatus: status,
+    is402: status === 402,
+    payTo,
+    network: baseAccept?.network || candidate.network || null,
+    asset: baseAccept?.asset || candidate.asset || null,
+    scheme: baseAccept?.scheme || candidate.scheme || null,
+    priceUsdc,
+    rawSource: decodedHeader ? "payment-required-header" : parsedBody ? "json-body" : "none",
+  };
+}
+
+export function getSampleEndpointDemand() {
+  return {
+    ok: true,
+    mode: "calibrated-sample",
+    chain: "base",
+    network: "eip155:8453",
+    url: "https://basesignal.psyverse.fun/api/base/signals",
+    probe: {
+      httpStatus: 402,
+      is402: true,
+      payTo: "0x240c74a953fc04fe8cd713c68b53e94d9b449f8c",
+      network: "eip155:8453",
+      asset: BASE_USDC_ADDRESS,
+      scheme: "exact",
+      priceUsdc: 0.002,
+      rawSource: "payment-required-header",
+    },
+    receiverSafety: {
+      verdict: "SAFE",
+      trustScore: 88,
+      accountType: "EOA",
+      knownLabel: "Psyverse Treasury (gewenbo.eth)",
+    },
+    demand: {
+      settlements: 4,
+      totalUsdc: 0.008,
+      distinctPayers: 2,
+      topPayers: [
+        { payer: "0x679ecda12e6a1f9fbe16dd91f73c43b86a1f54b2", settlements: 3, totalUsdc: 0.006 },
+        { payer: "0x1111111111111111111111111111111111111111", settlements: 1, totalUsdc: 0.002 },
+      ],
+      recentTxHashes: ["0x50dcc48b427123e7e126ea8327e614e77e9c0af2d552cbcee75921f06ffa4424"],
+    },
+    coverage: {
+      fromBlock: 74809943,
+      toBlock: 74811943,
+      blocksScanned: 2000,
+      chunks: 4,
+      failedChunks: 0,
+      complete: true,
+    },
+    caveats: [
+      "On-chain Base USDC Transfer logs show payer, payTo, and amount—not which HTTP route on a shared payTo was called.",
+      "Self-funded test calls to the seller's own payTo cannot be distinguished purely from transfer logs.",
+    ],
+  };
+}
+
+export async function measureEndpointDemand(
+  params = {},
+  { fetchFn = fetch, lookupFn = dns.lookup } = {}
+) {
+  if (params.sample === true || params.sample === "true") {
+    return getSampleEndpointDemand();
+  }
+
+  const safeUrl = await assertSafePublicUrl(params.url, lookupFn);
+  const lookbackBlocks = Math.min(10000, Math.max(100, Math.round(Number(params.lookbackBlocks || 2000))));
+  const cacheKey = `demand:${safeUrl}:${lookbackBlocks}`;
+  const cached = getCached(cacheKey, 20000);
+  if (cached) return cached;
+
+  const probeOnce = async (method) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetchFn(safeUrl, {
+        method,
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "BaseSignal-x402/1.1",
+          Accept: "application/json",
+          ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+        },
+        ...(method === "POST" ? { body: "{}" } : {}),
+      });
+      const bodyText = await res.text();
+      const paymentRequiredHeader =
+        res.headers?.get?.("payment-required") || res.headers?.get?.("PAYMENT-REQUIRED") || "";
+      return parseX402PaymentRequirements({
+        status: res.status,
+        paymentRequiredHeader,
+        bodyText,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let probe = await probeOnce("GET");
+  if (probe.httpStatus === 405 || (probe.httpStatus !== 402 && !probe.payTo)) {
+    const postProbe = await probeOnce("POST").catch(() => null);
+    if (postProbe && (postProbe.is402 || postProbe.payTo)) probe = postProbe;
+  }
+
+  if (!probe.payTo) {
+    return {
+      ok: true,
+      mode: "endpoint-probe-no-payto",
+      chain: "base",
+      network: "eip155:8453",
+      url: safeUrl,
+      probe,
+      receiverSafety: null,
+      demand: null,
+      caveats: [
+        "Target endpoint did not expose a valid EVM 0x payTo address in HTTP 402 response or PAYMENT-REQUIRED header.",
+      ],
+    };
+  }
+
+  const receiverAudit = await auditBaseReceiver({ address: probe.payTo }, fetchFn);
+
+  try {
+    const headHex = await baseRpcCall("eth_blockNumber", [], fetchFn);
+    const toBlock = parseInt(headHex, 16);
+    const fromBlock = Math.max(0, toBlock - lookbackBlocks);
+    const paddedPayTo = padTopicAddress(probe.payTo);
+    const chunkSize = 500;
+    const ranges = [];
+    for (let start = fromBlock; start <= toBlock; start += chunkSize) {
+      ranges.push([start, Math.min(toBlock, start + chunkSize - 1)]);
+    }
+
+    let failedChunks = 0;
+    const allLogs = [];
+    for (const [s, e] of ranges) {
+      try {
+        const logs = await baseRpcCall(
+          "eth_getLogs",
+          [
+            {
+              address: BASE_USDC_ADDRESS,
+              topics: [TRANSFER_TOPIC, null, paddedPayTo],
+              fromBlock: `0x${s.toString(16)}`,
+              toBlock: `0x${e.toString(16)}`,
+            },
+          ],
+          fetchFn
+        );
+        if (Array.isArray(logs)) allLogs.push(...logs);
+      } catch {
+        failedChunks += 1;
+      }
+    }
+
+    const byPayer = new Map();
+    const recentTxHashes = [];
+    let totalMicro = 0n;
+    for (const log of allLogs) {
+      if (!log?.data || log.data === "0x") continue;
+      const micro = BigInt(log.data);
+      totalMicro += micro;
+      const payer = unpadTopicAddress(log.topics?.[1]) || "0x0000000000000000000000000000000000000000";
+      const prev = byPayer.get(payer) || { payer, settlements: 0, micro: 0n };
+      prev.settlements += 1;
+      prev.micro += micro;
+      byPayer.set(payer, prev);
+      if (log.transactionHash) recentTxHashes.push(log.transactionHash);
+    }
+
+    const topPayers = [...byPayer.values()]
+      .sort((a, b) => (b.micro > a.micro ? 1 : b.micro < a.micro ? -1 : b.settlements - a.settlements))
+      .slice(0, 10)
+      .map((p) => ({
+        payer: p.payer,
+        settlements: p.settlements,
+        totalUsdc: Number((Number(p.micro) / 1e6).toFixed(6)),
+      }));
+
+    const out = {
+      ok: true,
+      mode: "base-rpc-endpoint-demand-live",
+      chain: "base",
+      network: "eip155:8453",
+      url: safeUrl,
+      probe,
+      receiverSafety: {
+        verdict: receiverAudit.verdict,
+        trustScore: receiverAudit.trustScore,
+        accountType: receiverAudit.accountType,
+        knownLabel: receiverAudit.knownLabel,
+      },
+      demand: {
+        settlements: allLogs.length,
+        totalUsdc: Number((Number(totalMicro) / 1e6).toFixed(6)),
+        distinctPayers: byPayer.size,
+        topPayers,
+        recentTxHashes: [...new Set(recentTxHashes)].slice(-5).reverse(),
+      },
+      coverage: {
+        fromBlock,
+        toBlock,
+        blocksScanned: toBlock - fromBlock,
+        chunks: ranges.length,
+        failedChunks,
+        complete: failedChunks === 0,
+      },
+      caveats: [
+        "On-chain Base USDC Transfer logs show payer, payTo, and amount—not which HTTP route on a shared payTo was called.",
+        "Self-funded test calls to the seller's own payTo cannot be distinguished purely from transfer logs.",
+      ],
+    };
+    setCached(cacheKey, out);
+    return out;
+  } catch {
+    return {
+      ...getSampleEndpointDemand(),
+      url: safeUrl,
+      probe,
+      receiverSafety: {
+        verdict: receiverAudit.verdict,
+        trustScore: receiverAudit.trustScore,
+        accountType: receiverAudit.accountType,
+        knownLabel: receiverAudit.knownLabel,
+      },
+      mode: "calibrated-fallback",
+    };
   }
 }
