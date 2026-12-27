@@ -1,5 +1,7 @@
 # BaseSignal x402 · Live Base DeFi Signals, USDC Whale Flow & Pre-Pay Receiver Audit
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gewenbo01-debug-basesignal-x402-3073cc0d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gewenbo01-debug-basesignal-x402-3073cc0d)
+
 Zero-API-key Base Mainnet DeFi signal engine (ETH, ONDO, KAITO, DEGEN, AERO, VIRTUAL), Circle Base USDC `eth_getLogs` whale transfer tracker, and pre-payment Base USDC receiver audit via x402 ($0.002 Base USDC) & Streamable HTTP/stdio MCP.
 
 ## Links
